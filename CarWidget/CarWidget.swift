@@ -347,8 +347,8 @@ struct CarStatusEntryView: View {
                         Text("\(s?.range ?? 0)")
                             .font(.system(size: 28, weight: .bold))
                             .foregroundColor(cText)
-                        Text("km").font(.system(size: 11)).foregroundColor(cDim)
-                        Text("剩余续航").font(.system(size: 10)).foregroundColor(cSub)
+                        Text("km").font(.system(size: 11)).foregroundColor(Color(hex: "#7FD3FF"))
+                        Text("剩余续航").font(.system(size: 10)).foregroundColor(Color(hex: "#9FE0FF"))
                     }
                     .padding(.top, 2)
 
@@ -356,7 +356,7 @@ struct CarStatusEntryView: View {
                     if let s = s {
                         Text("车内 \(s.tempIn)° · 车外 \(s.tempOut)° · 空调 \(s.acOn ? "开" : "关") \(s.acTemp)°")
                             .font(.system(size: 10))
-                            .foregroundColor(cSub)
+                            .foregroundColor(Color(hex: "#A9D6FF"))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .padding(.top, 3)
@@ -368,10 +368,10 @@ struct CarStatusEntryView: View {
                         .frame(width: 110, height: 44)
                     Text("油量 \(numText(s?.liter ?? 0)) L")
                         .font(.system(size: 9.5))
-                        .foregroundColor(cText)
+                        .foregroundColor(Color(hex: "#FFB86B"))
                     Text("总里程 \(odoText(s)) km")
                         .font(.system(size: 9.5))
-                        .foregroundColor(cText)
+                        .foregroundColor(Color(hex: "#8FC7FF"))
                         .padding(.top, 1)
                 }
             }
@@ -388,7 +388,7 @@ struct CarStatusEntryView: View {
 
             Text("更新于 \(s?.time ?? "--:--") · 点击控车")
                 .font(.system(size: 9))
-                .foregroundColor(cFaint)
+                .foregroundColor(Color(hex: "#B9C6DA"))
                 .padding(.top, 3)
         }
         .frame(width: geo.size.width, height: geo.size.height)
