@@ -63,15 +63,15 @@ struct CarStatusProvider: TimelineProvider {
             let paint = CarGroup.carPaint()
             let backdrop = CarGroup.backdropStyle()
             let bg = CarGroup.widgetBackgroundData()
-            let action = CarGroup.lastAction()
+            let action = CarGroup.lastAction(within: 12)
             let pending = CarGroup.pendingConfirm()
             let entry = CarStatusEntry(date: Date(), snap: snap, available: CarGroup.available,
                                        action: action, model: model, paint: paint, backdrop: backdrop,
                                        bgData: bg, pending: pending)
             var entries = [entry]
             if action != nil {
-                // 45 秒后把操作反馈条去掉（不用等人点开 App）
-                entries.append(CarStatusEntry(date: Date().addingTimeInterval(45), snap: snap,
+                // 12 秒后把操作反馈条去掉（不用等人点开 App）
+                entries.append(CarStatusEntry(date: Date().addingTimeInterval(12), snap: snap,
                                               available: CarGroup.available, action: nil,
                                               model: model, paint: paint, backdrop: backdrop, bgData: bg, pending: pending))
             }
@@ -97,6 +97,43 @@ private extension Color {
         let g = Double((n >> 8) & 0xFF) / 255
         let b = Double(n & 0xFF) / 255
         self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+}
+
+/// Dock 同款毛玻璃：.ultraThinMaterial 由系统采样壁纸做模糊，再叠一层白色高光 + 细亮边。
+/// 这是小组件里最接近 Dock 质感的写法（widget 自己拿不到壁纸像素，只能把材质交给系统渲染）。
+private struct WidgetDockGlass: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            // 白色底提亮：真机壁纸偏暗时玻璃不至于沉成灰块
+            Color.white.opacity(0.14)
+            LinearGradient(colors: [Color.white.opacity(0.34),
+                                    Color.white.opacity(0.10),
+                                    Color.white.opacity(0.02)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.46), lineWidth: 1)
+        )
+    }
+}
+
+/// iOS 26 的 Liquid Glass（Dock 同款）：系统采样壁纸做折射，只有 iOS 26 SDK 里才有 glassEffect。
+/// 用 `#if compiler(>=6.2)` 包住，老 SDK 编译不报错，自动回落到下面的毛玻璃实现。
+private struct WidgetLiquidGlass: View {
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        } else {
+            WidgetDockGlass()
+        }
+        #else
+        WidgetDockGlass()
+        #endif
     }
 }
 
@@ -185,7 +222,8 @@ private struct WidgetBackdrop: View {
             switch style {
             case "color": WidgetColorBackdrop()
             case "white": WidgetWhiteBackdrop()
-            default: WidgetGlassBackdrop()
+            // gray / clear 都当透明处理：系统不铺底色，直接露壁纸
+            default: Color.clear
             }
         }
     }
@@ -197,12 +235,17 @@ private struct WidgetSurface: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        // 边距由视图自己加（padding 14），这样确认遮罩能铺满整个小组件；
-        // iOS 17 的配置用了 contentMarginsDisabled()，不会再多一层系统边距
         if #available(iOS 17.0, *) {
-            content.containerBackground(for: .widget) { WidgetBackdrop(bgData: bgData, style: style) }
+            if style == "clear" || style == "gray" {
+                // 玻璃：iOS 26 走原生液态玻璃，老系统回落到毛玻璃
+                content
+                    .shadow(color: Color.black.opacity(0.32), radius: 3, y: 1)
+                    .containerBackground(for: .widget) { WidgetLiquidGlass() }
+            } else {
+                content.containerBackground(for: .widget) { WidgetBackdrop(bgData: bgData, style: style) }
+            }
         } else {
-            content.background(WidgetBackdrop(bgData: bgData, style: style))
+            content.padding(14).background(WidgetBackdrop(bgData: bgData, style: style))
         }
     }
 }
@@ -215,23 +258,15 @@ private extension View {
 
 // MARK: - 小组件（布局照安卓 widget_car.xml：上半车况 + 车模，下半四个图标按钮）
 
-private func carStatusConfiguration() -> some WidgetConfiguration {
-    StaticConfiguration(kind: "CarStatusWidget", provider: CarStatusProvider()) { entry in
-        CarStatusEntryView(entry: entry)
-    }
-    .configurationDisplayName("车况")
-    .description("和安卓一样：油量/续航/车锁 + 车模 + 解锁/锁车/空调/启动四个按钮")
-    .supportedFamilies([.systemMedium])
-}
-
 struct CarStatusWidget: Widget {
-    var body: some WidgetConfiguration { carStatusConfiguration() }
-}
-
-/// iOS 17：关掉系统默认内容边距，改由视图自己 padding(14)，这样确认遮罩能铺满整个小组件
-@available(iOS 17.0, *)
-struct CarStatusWidget17: Widget {
-    var body: some WidgetConfiguration { carStatusConfiguration().contentMarginsDisabled() }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "CarStatusWidget", provider: CarStatusProvider()) { entry in
+            CarStatusEntryView(entry: entry)
+        }
+        .configurationDisplayName("车况")
+        .description("和安卓一样：油量/续航/车锁 + 车模 + 解锁/锁车/空调/启动四个按钮")
+        .supportedFamilies([.systemMedium])
+    }
 }
 
 struct CarStatusEntryView: View {
@@ -239,20 +274,23 @@ struct CarStatusEntryView: View {
 
     // 白色背景下文字/图标/分隔线换深色，其余背景保持浅色
     private var isWhite: Bool { entry.backdrop == "white" }
+    /// 透明态（gray 已当透明用，clear 同名兼容）
+    private var isClear: Bool { entry.backdrop == "gray" || entry.backdrop == "clear" }
     private var cText: Color { isWhite ? Color(hex: "#141A26") : .white }
-    private var cSub: Color { isWhite ? Color(hex: "#3C4557") : Color(hex: "#C9D2E3") }
-    private var cDim: Color { isWhite ? Color(hex: "#5F6879") : Color(hex: "#98A0B0") }
-    private var cFaint: Color { isWhite ? Color(hex: "#7A8292") : Color(hex: "#8A90A0") }
-    private var cLine: Color { isWhite ? Color.black.opacity(0.09) : Color.white.opacity(0.08) }
-    private var cChip: Color { isWhite ? Color.black.opacity(0.06) : Color.white.opacity(0.12) }
-    private var cChipLine: Color { isWhite ? Color.black.opacity(0.12) : Color.white.opacity(0.18) }
-    private var cTrack: Color { isWhite ? Color.black.opacity(0.10) : Color.white.opacity(0.14) }
+    // 玻璃上用纯白 + 透明度分级，避免灰字糊在亮底上看不清
+    private var cSub: Color { isWhite ? Color(hex: "#3C4557") : (isClear ? Color.white.opacity(0.94) : Color(hex: "#C9D2E3")) }
+    private var cDim: Color { isWhite ? Color(hex: "#5F6879") : (isClear ? Color.white.opacity(0.86) : Color(hex: "#98A0B0")) }
+    private var cFaint: Color { isWhite ? Color(hex: "#7A8292") : (isClear ? Color.white.opacity(0.74) : Color(hex: "#8A90A0")) }
+    private var cLine: Color { isWhite ? Color.black.opacity(0.09) : (isClear ? Color.white.opacity(0.20) : Color.white.opacity(0.08)) }
+    private var cChip: Color { isWhite ? Color.black.opacity(0.06) : (isClear ? Color.white.opacity(0.20) : Color.white.opacity(0.12)) }
+    private var cChipLine: Color { isWhite ? Color.black.opacity(0.12) : (isClear ? Color.white.opacity(0.34) : Color.white.opacity(0.18)) }
+    private var cTrack: Color { isWhite ? Color.black.opacity(0.10) : (isClear ? Color.white.opacity(0.30) : Color.white.opacity(0.14)) }
 
     var body: some View {
         content(entry.snap)
             .overlay(alignment: .top) {
                 if let act = entry.action {
-                    Text(act)
+                    Text(actionText(act))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 10).padding(.vertical, 4)
@@ -260,13 +298,21 @@ struct CarStatusEntryView: View {
                         .padding(.top, 6)
                 }
             }
-            .padding(14)
             .overlay {
                 if #available(iOS 17.0, *), let pending = entry.pending {
                     WidgetConfirmOverlay(pending: pending)
                 }
             }
             .widgetSurface(bgData: entry.bgData, style: entry.backdrop)
+    }
+
+    /// 引擎记下来的是「已下发：解锁」，但 ChangAnAPI.exec 内部已经轮询到回执了，
+    /// 这里翻成结果口吻（解锁 成功），别让成功了还写着"已下发"。
+    private func actionText(_ raw: String) -> String {
+        for p in ["已下发：", "已下发:"] where raw.hasPrefix(p) {
+            return String(raw.dropFirst(p.count)) + " 成功"
+        }
+        return raw
     }
 
     private func content(_ s: CarGroup.Snapshot?) -> some View {
@@ -280,23 +326,19 @@ struct CarStatusEntryView: View {
                 HStack {
                     Spacer(minLength: 0)
                     carImage(entry.model, entry.paint)
-                        .frame(width: 165, height: 112)
+                        .frame(width: 148, height: 100)
                 }
             }
             .frame(maxHeight: .infinity)
 
-            Rectangle().fill(cLine).frame(height: 1)
-
-            // 下半：四个图标按钮（46pt 高）
-            HStack(spacing: 0) {
+            // 下半：四个彩色按钮（留间距、圆角、描边）
+            HStack(spacing: 6) {
                 ForEach(Array(slots().enumerated()), id: \.offset) { item in
                     slot(item.element)
-                    if item.offset < 3 {
-                        Rectangle().fill(cLine).frame(width: 1)
-                    }
                 }
             }
-            .frame(height: 46)
+            .frame(height: 42)
+            .padding(.top, 6)
         }
         .widgetURL(CarURL.openApp())
     }
@@ -318,7 +360,7 @@ struct CarStatusEntryView: View {
                     .padding(.leading, 2).padding(.bottom, 3)
                 if let s = s, s.range > 0 {
                     Text("\(s.range)km")
-                        .font(.system(size: 12))
+                        .font(.system(size: 10))
                         .foregroundColor(cDim)
                         .padding(.leading, 6).padding(.bottom, 3)
                 }
@@ -327,25 +369,25 @@ struct CarStatusEntryView: View {
             // 进度条 120x4，填充 #3D7BFF
             ZStack(alignment: .leading) {
                 Capsule().fill(cTrack)
-                    .frame(width: 120, height: 4)
+                    .frame(width: 100, height: 4)
                 Capsule().fill(Color(hex: "#3D7BFF"))
-                    .frame(width: 120 * CGFloat(max(0, min(100, s?.fuelPct ?? 0))) / 100, height: 4)
+                    .frame(width: 100 * CGFloat(max(0, min(100, s?.fuelPct ?? 0))) / 100, height: 4)
             }
             .padding(.top, 6)
 
             if let s = s {
                 HStack(spacing: 4) {
                     Image(systemName: s.locked ? "lock.fill" : "lock.open.fill")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(cSub)
                     Text(s.locked ? "已锁车" : "未锁车")
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
                         .foregroundColor(cSub)
                     Text("  ·  ")
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
                         .foregroundColor(cFaint)
                     Text(s.time.isEmpty ? "--" : s.time)
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
                         .foregroundColor(cFaint)
                 }
                 .padding(.top, 7)
@@ -374,7 +416,10 @@ struct CarStatusEntryView: View {
 
     /// 小组件车图：appex 资源目录里的 <model>_<paint>（13 车型 × 6 车漆），没有就退回 <model>（白漆）
     static func carImage(model: String, paint: String) -> UIImage? {
-        UIImage(named: "\(model)_\(paint)") ?? UIImage(named: model)
+        // 自定义车图（把 PNG 放进 CarWidget/Assets.xcassets/cs75plus_car.imageset）
+        UIImage(named: "cs75plus_car")
+            ?? UIImage(named: "\(model)_\(paint)")
+            ?? UIImage(named: model)
     }
 
     // MARK: 底部四个按钮：解锁 / 锁车 / 空调 / 启动（同安卓 CMDS）
@@ -387,7 +432,7 @@ struct CarStatusEntryView: View {
     @ViewBuilder
     private func slot(_ c: CarCommandOption) -> some View {
         if #available(iOS 17.0, *) {
-            // 直接执行/二次确认（WidgetCommandIntent：开着二次确认时先在组件里出 确认/取消）
+            // 原版行为：WidgetCommandIntent（二次确认关着时点一下直接下发）
             Button(intent: WidgetCommandIntent(command: c)) {
                 slotLabel(c)
             }
@@ -399,11 +444,39 @@ struct CarStatusEntryView: View {
     }
 
     private func slotLabel(_ c: CarCommandOption) -> some View {
-        Image(systemName: iconName(c))
-            .font(.system(size: 20, weight: .medium))
-            .foregroundColor(cText)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+        VStack(spacing: 3) {
+            Image(systemName: iconName(c))
+                .font(.system(size: 15, weight: .semibold))
+            Text(CarCommand.label(c.rawValue))
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundColor(isClear ? .white : slotTint(c))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(isClear ? slotTint(c).opacity(0.74)
+                              : slotTint(c).opacity(isWhite ? 0.14 : 0.20))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(isClear ? Color.white.opacity(0.30)
+                                        : slotTint(c).opacity(isWhite ? 0.30 : 0.38), lineWidth: 1)
+                )
+        )
+        .contentShape(Rectangle())
+    }
+
+    /// 每个按钮自己的颜色：解锁橙、锁车绿、空调蓝、启动红
+    private func slotTint(_ c: CarCommandOption) -> Color {
+        switch c {
+        case .unlock, .openWindow:      return Color(hex: "#FF9E3D")
+        case .lock, .closeWindow:       return Color(hex: "#34C759")
+        case .acOn, .acOff:             return Color(hex: "#3DA9FC")
+        case .engineOn, .engineOff:     return Color(hex: "#FF5A5A")
+        case .findCar, .flashLight:     return Color(hex: "#C9A2FF")
+        default:                        return cText
+        }
     }
 
     private func iconName(_ c: CarCommandOption) -> String {
@@ -422,29 +495,23 @@ struct CarStatusEntryView: View {
 
 // MARK: - 小组件 2：快捷控车（四个按钮；没 App Group 时点按钮打开 App 执行）
 
-private func carQuickConfiguration() -> some WidgetConfiguration {
-    StaticConfiguration(kind: "CarQuickWidget", provider: CarStatusProvider()) { entry in
-        CarQuickEntryView(entry: entry)
-    }
-    .configurationDisplayName("快捷控车")
-    .description("解锁 / 锁车 / 空调 / 启动，四个快捷按钮")
-    .supportedFamilies([.systemSmall, .systemMedium])
-}
-
 struct CarQuickWidget: Widget {
-    var body: some WidgetConfiguration { carQuickConfiguration() }
-}
-
-/// iOS 17：同车况组件，关掉系统默认内容边距，确认遮罩铺满
-@available(iOS 17.0, *)
-struct CarQuickWidget17: Widget {
-    var body: some WidgetConfiguration { carQuickConfiguration().contentMarginsDisabled() }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "CarQuickWidget", provider: CarStatusProvider()) { entry in
+            CarQuickEntryView(entry: entry)
+        }
+        .configurationDisplayName("快捷控车")
+        .description("解锁 / 锁车 / 空调 / 启动，四个快捷按钮")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
 }
 
 struct CarQuickEntryView: View {
     let entry: CarStatusEntry
 
     private var isWhite: Bool { entry.backdrop == "white" }
+    /// 透明态（gray 已当透明用，clear 同名兼容）
+    private var isClear: Bool { entry.backdrop == "gray" || entry.backdrop == "clear" }
     private var cText: Color { isWhite ? Color(hex: "#141A26") : .white }
     private var cSub: Color { isWhite ? Color(hex: "#3C4557") : Color(hex: "#C9D2E3") }
     private var cButton: Color { isWhite ? Color.black.opacity(0.06) : Color.white.opacity(0.10) }
@@ -464,7 +531,7 @@ struct CarQuickEntryView: View {
                 Spacer()
                 if let s = entry.snap {
                     Text(s.locked ? "已锁车" : "未锁车")
-                        .font(.system(size: 11)).foregroundColor(cSub)
+                        .font(.system(size: 10)).foregroundColor(cSub)
                 }
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
@@ -474,14 +541,13 @@ struct CarQuickEntryView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
         .widgetURL(CarURL.openApp())
+        .widgetSurface(style: entry.backdrop)
         .overlay {
             if #available(iOS 17.0, *), let pending = entry.pending {
                 WidgetConfirmOverlay(pending: pending)
             }
         }
-        .widgetSurface(style: entry.backdrop)
     }
 
     @ViewBuilder
@@ -499,11 +565,31 @@ struct CarQuickEntryView: View {
             Image(systemName: icon(c)).font(.system(size: 13, weight: .semibold))
             Text(CarCommand.label(c.rawValue)).font(.system(size: 12, weight: .semibold))
         }
-        .foregroundColor(cText)
+        .foregroundColor(isClear ? .white : quickTint(c))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .background(cButton, in: RoundedRectangle(cornerRadius: 10))
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isClear ? quickTint(c).opacity(0.74)
+                              : quickTint(c).opacity(isWhite ? 0.14 : 0.20))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(isClear ? Color.white.opacity(0.30)
+                                : quickTint(c).opacity(isWhite ? 0.30 : 0.38), lineWidth: 1)
+        )
         .contentShape(Rectangle())
+    }
+
+    private func quickTint(_ c: CarCommandOption) -> Color {
+        switch c {
+        case .unlock, .openWindow:  return Color(hex: "#FF9E3D")
+        case .lock, .closeWindow:   return Color(hex: "#34C759")
+        case .acOn, .acOff:         return Color(hex: "#3DA9FC")
+        case .engineOn, .engineOff: return Color(hex: "#FF5A5A")
+        case .findCar, .flashLight: return Color(hex: "#C9A2FF")
+        default:                    return cText
+        }
     }
 
     private func icon(_ c: CarCommandOption) -> String {
@@ -528,8 +614,8 @@ private struct WidgetConfirmOverlay: View {
 
     var body: some View {
         ZStack {
-            // 铺满整个小组件（外框圆角由小组件容器裁切）
-            Color.black.opacity(0.62)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.black.opacity(0.62))
             VStack(spacing: 8) {
                 Text("确认\(CarCommand.label(pending))？")
                     .font(.system(size: 13, weight: .semibold))
@@ -557,20 +643,13 @@ private struct WidgetConfirmOverlay: View {
     }
 }
 
+
 // MARK: - 入口
 
 @main
 struct CarWidgetBundle: WidgetBundle {
     var body: some Widget {
-        widgets()
+        CarStatusWidget()
+        CarQuickWidget()
     }
-
-    // iOS 17 用关掉系统内容边距的版本（确认遮罩能铺满整个小组件）；iOS 16 保持原版
-    func widgets() -> some Widget {
-        if #available(iOS 17.0, *) {
-            return WidgetBundleBuilder.buildBlock(CarStatusWidget17(), CarQuickWidget17())
-        } else {
-            return WidgetBundleBuilder.buildBlock(CarStatusWidget(), CarQuickWidget())
-        }
-    }
-}
+} 
