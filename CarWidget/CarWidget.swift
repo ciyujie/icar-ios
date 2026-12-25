@@ -283,8 +283,8 @@ struct CarStatusWidget: Widget {
 struct CarStatusEntryView: View {
     let entry: CarStatusEntry
 
-    // 白色背景下文字/图标/分隔线换深色，其余背景保持浅色
-    private var isWhite: Bool { entry.backdrop == "white" }
+    // 背景已固定为深色玻璃，文字恒用浅色（不再跟随 App 里选白色）
+    private var isWhite: Bool { false }
     /// 透明态（gray 已当透明用，clear 同名兼容）
     private var isClear: Bool { entry.backdrop == "gray" || entry.backdrop == "clear" }
     private var cText: Color { isWhite ? Color(hex: "#141A26") : .white }
@@ -306,7 +306,7 @@ struct CarStatusEntryView: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Color.black.opacity(0.55), in: Capsule())
-                        .padding(.top, 5)
+                        .padding(.top, 3)
                 }
             }
             .overlay {
@@ -389,10 +389,10 @@ struct CarStatusEntryView: View {
             Text("更新于 \(s?.time ?? "--:--") · 点击控车")
                 .font(.system(size: 9))
                 .foregroundColor(cFaint)
-                .padding(.top, 5)
+                .padding(.top, 3)
         }
         .frame(width: geo.size.width, height: geo.size.height)
-        .offset(y: 4)
+        .offset(y: 9)
         }
         .widgetURL(CarURL.openApp())
     }
@@ -465,7 +465,7 @@ struct CarStatusEntryView: View {
                 .minimumScaleFactor(0.8)
         }
         .foregroundColor(isClear ? .white : slotTint(c))
-        .padding(.bottom, 5)
+        .padding(.bottom, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
