@@ -306,7 +306,7 @@ struct CarStatusEntryView: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Color.black.opacity(0.55), in: Capsule())
-                        .padding(.top, 6)
+                        .padding(.top, 5)
                 }
             }
             .overlay {
@@ -345,12 +345,12 @@ struct CarStatusEntryView: View {
                     // 剩余续航
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(s?.range ?? 0)")
-                            .font(.system(size: 30, weight: .bold))
+                            .font(.system(size: 28, weight: .bold))
                             .foregroundColor(cText)
                         Text("km").font(.system(size: 11)).foregroundColor(cDim)
                         Text("剩余续航").font(.system(size: 10)).foregroundColor(cSub)
                     }
-                    .padding(.top, 3)
+                    .padding(.top, 2)
 
                     // 车内 / 车外 / 空调
                     if let s = s {
@@ -359,18 +359,18 @@ struct CarStatusEntryView: View {
                             .foregroundColor(cSub)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .padding(.top, 4)
+                            .padding(.top, 3)
                     }
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 0) {
                     carImage(entry.model, entry.paint)
-                        .frame(width: 120, height: 52)
+                        .frame(width: 110, height: 44)
                     Text("油量 \(numText(s?.liter ?? 0)) L")
-                        .font(.system(size: 10))
+                        .font(.system(size: 9.5))
                         .foregroundColor(cText)
                     Text("总里程 \(odoText(s)) km")
-                        .font(.system(size: 10))
+                        .font(.system(size: 9.5))
                         .foregroundColor(cText)
                         .padding(.top, 1)
                 }
@@ -384,12 +384,12 @@ struct CarStatusEntryView: View {
                     slot(item.element)
                 }
             }
-            .frame(height: 42)
+            .frame(height: 40)
 
             Text("更新于 \(s?.time ?? "--:--") · 点击控车")
                 .font(.system(size: 9))
                 .foregroundColor(cFaint)
-                .padding(.top, 6)
+                .padding(.top, 5)
         }
         .frame(width: geo.size.width, height: geo.size.height)
         .offset(y: 4)
@@ -464,9 +464,9 @@ struct CarStatusEntryView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .padding(.top, 3)
         .foregroundColor(isClear ? .white : slotTint(c))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .fill(isClear ? slotTint(c).opacity(0.74)
