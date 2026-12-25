@@ -137,20 +137,26 @@ private struct WidgetDockGlass: View {
     }
 }
 
-/// iOS 26 的 Liquid Glass（Dock 同款）：系统采样壁纸做折射，只有 iOS 26 SDK 里才有 glassEffect。
-/// 用 `#if compiler(>=6.2)` 包住，老 SDK 编译不报错，自动回落到下面的毛玻璃实现。
+/// 深色玻璃底：ultraThinMaterial 模糊 + 深色罩 + 顶部高光。
+/// iOS 27 上 `glassEffect` 会渲染成白片压不住字，这里不用它，保证任何系统都是深色半透明。
 private struct WidgetLiquidGlass: View {
     var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            Color.clear
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        } else {
-            WidgetDockGlass()
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            // 深色罩：不管壁纸明暗，白字都压得住
+            LinearGradient(colors: [Color(hex: "#243046").opacity(0.78),
+                                    Color(hex: "#0C1220").opacity(0.86)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            // 顶部一道高光，做出玻璃的厚度感
+            LinearGradient(colors: [Color.white.opacity(0.20),
+                                    Color.white.opacity(0.05),
+                                    Color.clear],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
         }
-        #else
-        WidgetDockGlass()
-        #endif
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.30), lineWidth: 1)
+        )
     }
 }
 
@@ -253,7 +259,7 @@ private struct WidgetSurface: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
-            // 无论 App 里选灰/彩/白，统一铺玻璃（iOS 26 原生液态玻璃，老系统毛玻璃）
+            // 无论 App 里选灰/彩/白，统一铺深色玻璃
             content
                 .shadow(color: Color.black.opacity(0.32), radius: 3, y: 1)
                 .containerBackground(for: .widget) { WidgetLiquidGlass() }
@@ -329,6 +335,7 @@ struct CarStatusEntryView: View {
     }
 
     private func content(_ s: CarGroup.Snapshot?) -> some View {
+        GeometryReader { geo in
         VStack(spacing: 0) {
             // 上半：左边车况，右边车图 + 油量/总里程
             HStack(alignment: .top, spacing: 0) {
@@ -392,7 +399,8 @@ struct CarStatusEntryView: View {
                 .foregroundColor(cFaint)
                 .padding(.top, 3)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(width: geo.size.width, height: geo.size.height)
+        }
         .widgetURL(CarURL.openApp())
     }
 
