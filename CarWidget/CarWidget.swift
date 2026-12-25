@@ -38,19 +38,6 @@ private func carStatusPlaceholderEntry() -> CarStatusEntry {
 }
 
 
-/// 单独拉一次车窗状态（/app2/api/car/data 的 diverWindow 等四个键，全 0 就是全关）
-private func fetchWindowsClosed() async -> Bool? {
-    guard CarIntentEngine.loggedIn() else { return nil }
-    guard let raw = try? await ChangAnAPI.statusRaw() else { return nil }
-    func intVal(_ k: String) -> Int {
-        if let n = raw[k] as? NSNumber { return n.intValue }
-        if let v = raw[k] as? String { return Int(v) ?? 0 }
-        return 0
-    }
-    let keys = ["diverWindow", "passengerWindow", "leftRearWindow", "rightRearWindow"]
-    return keys.allSatisfy { intVal($0) == 0 }
-}
-
 /// 车况小组件 TimelineProvider
 struct CarStatusProvider: TimelineProvider {
     func placeholder(in context: Context) -> CarStatusEntry { carStatusPlaceholderEntry() }
@@ -69,10 +56,16 @@ struct CarStatusProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<CarStatusEntry>) -> Void) {
         Task {
             var snap = CarGroup.load()
-            // 小组件自己用登录态拉一次车况（快照超过 2 分钟或还没有快照时），拉不到就用缓存的旧快照
-            let stale = snap == nil || (Date().timeIntervalSince1970 - (snap?.updated ?? 0) > 120)
-            if stale && CarIntentEngine.loggedIn() {
+            // 每次重绘都拉一次最新车况：点完按钮系统会重跑 timeline，
+            // 这样「车门已打开/已关闭」立刻跟着变，不用等 2 分钟缓存过期
+            if CarIntentEngine.loggedIn() {
                 if let fresh = try? await CarIntentEngine.refreshSnapshotQuiet() { snap = fresh }
+                // 刚刚操作过（12 秒内有指令记录）：车端上报云端有 1~3 秒延迟，
+                // 等 1.5 秒再拉一次，让「车门已打开/已关闭」马上跟上
+                if CarGroup.lastAction(within: 12) != nil {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    if let fresh = try? await CarIntentEngine.refreshSnapshotQuiet() { snap = fresh }
+                }
             }
             // 拉完车况再解析车模/车漆，避免用刷新前的旧值
             let model = CarGroup.modelStyle(snapshot: snap)
@@ -81,24 +74,23 @@ struct CarStatusProvider: TimelineProvider {
             let bg = CarGroup.widgetBackgroundData()
             let action = CarGroup.lastAction(within: 12)
             let pending = CarGroup.pendingConfirm()
-            let winClosed = await fetchWindowsClosed()
             let entry = CarStatusEntry(date: Date(), snap: snap, available: CarGroup.available,
                                        action: action, model: model, paint: paint, backdrop: backdrop,
-                                       bgData: bg, pending: pending, windowsClosed: winClosed)
+                                       bgData: bg, pending: pending)
             var entries = [entry]
             if action != nil {
                 // 12 秒后把操作反馈条去掉（不用等人点开 App）
                 entries.append(CarStatusEntry(date: Date().addingTimeInterval(12), snap: snap,
                                               available: CarGroup.available, action: nil,
-                                              model: model, paint: paint, backdrop: backdrop, bgData: bg, pending: pending, windowsClosed: winClosed))
+                                              model: model, paint: paint, backdrop: backdrop, bgData: bg, pending: pending))
             }
             if pending != nil {
                 // 90 秒没确认就当过期，把确认条收掉
                 entries.append(CarStatusEntry(date: Date().addingTimeInterval(90), snap: snap,
                                               available: CarGroup.available, action: nil,
-                                              model: model, paint: paint, backdrop: backdrop, bgData: bg, pending: nil, windowsClosed: winClosed))
+                                              model: model, paint: paint, backdrop: backdrop, bgData: bg, pending: nil))
             }
-            completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(15 * 60))))
+            completion(Timeline(entries: entries, policy: .after(Date().addingTimeInterval(5 * 60))))
         }
     }
 }
@@ -340,14 +332,14 @@ struct CarStatusEntryView: View {
             // 上半：左边车况，右边车图 + 油量/总里程
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    // 车窗状态
+                    // 车门状态：锁着=车门已关闭（绿），解锁=车门已打开（红）
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(winClosed ? Color(hex: "#1E9C57") : Color(hex: "#D8332A"))
+                            .fill(doorClosed ? Color(hex: "#1E9C57") : Color(hex: "#D8332A"))
                             .frame(width: 9, height: 9)
-                        Text(winClosed ? "车窗已关" : "车窗未关")
+                        Text(doorClosed ? "车门已关闭" : "车门已打开")
                             .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(winClosed ? Color(hex: "#1E9C57") : Color(hex: "#D8332A"))
+                            .foregroundColor(doorClosed ? Color(hex: "#1E9C57") : Color(hex: "#D8332A"))
                     }
 
                     // 剩余续航
@@ -404,8 +396,8 @@ struct CarStatusEntryView: View {
         .widgetURL(CarURL.openApp())
     }
 
-    /// 车窗状态：没拉到就按已关显示
-    private var winClosed: Bool { entry.windowsClosed ?? true }
+    /// 车门是否关着（取车况快照里的 locked）
+    private var doorClosed: Bool { entry.snap?.locked ?? true }
 
     /// 数字转文本：去掉浮点尾巴（34.000000 → 34，30.25 → 30.3）
     private func numText(_ v: Double) -> String {
