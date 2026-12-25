@@ -384,14 +384,15 @@ struct CarStatusEntryView: View {
                     slot(item.element)
                 }
             }
-            .frame(height: 38)
+            .frame(height: 42)
 
             Text("更新于 \(s?.time ?? "--:--") · 点击控车")
                 .font(.system(size: 9))
                 .foregroundColor(cFaint)
-                .padding(.top, 3)
+                .padding(.top, 6)
         }
         .frame(width: geo.size.width, height: geo.size.height)
+        .offset(y: 4)
         }
         .widgetURL(CarURL.openApp())
     }
@@ -455,7 +456,7 @@ struct CarStatusEntryView: View {
     }
 
     private func slotLabel(_ c: CarCommandOption) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 3) {
             Image(systemName: iconName(c))
                 .font(.system(size: 14, weight: .semibold))
             Text(CarCommand.label(c.rawValue))
@@ -463,6 +464,7 @@ struct CarStatusEntryView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
+        .padding(.top, 3)
         .foregroundColor(isClear ? .white : slotTint(c))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
@@ -481,11 +483,13 @@ struct CarStatusEntryView: View {
     /// 每个按钮自己的颜色：解锁橙、锁车绿、空调蓝、启动红
     private func slotTint(_ c: CarCommandOption) -> Color {
         switch c {
-        case .unlock, .openWindow:      return Color(hex: "#FF9E3D")
-        case .lock, .closeWindow:       return Color(hex: "#34C759")
-        case .acOn, .acOff:             return Color(hex: "#3DA9FC")
-        case .engineOn, .engineOff:     return Color(hex: "#FF5A5A")
-        case .findCar, .flashLight:     return Color(hex: "#C9A2FF")
+        case .unlock:                   return Color(hex: "#FF9E3D")   // 橙
+        case .lock:                     return Color(hex: "#34C759")   // 绿
+        case .openWindow, .closeWindow: return Color(hex: "#FF5A5A")   // 红
+        case .windowSlit:               return Color(hex: "#3DA9FC")   // 蓝
+        case .engineOn, .engineOff:     return Color(hex: "#C9A2FF")   // 紫
+        case .acOn, .acOff:             return Color(hex: "#5AC8FA")   // 青
+        case .findCar, .flashLight:     return Color(hex: "#FFD60A")
         default:                        return cText
         }
     }
