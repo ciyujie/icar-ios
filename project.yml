@@ -1,0 +1,139 @@
+name: iCar
+options:
+  bundleIdPrefix: cn.icar
+  deploymentTarget:
+    # 最低 iOS 16（2026-12-11 下调，原 17.0）：原生侧全是 UIKit/WebKit 老 API，
+    # 没有 iOS 17 专属调用；网页在 iOS 16 的 WKWebView（Safari 16 引擎）上也不用降级特性。
+    # 若以后要引用 iOS 17+ API，必须包 if #available(iOS 17, *)，否则 iOS 16 设备编译/运行都会挂。
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+    # 硬化：体积优化 + 去符号 + 裁死代码（发布包用）
+    SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+    SWIFT_COMPILATION_MODE: wholemodule
+    DEAD_CODE_STRIPPING: YES
+    DEPLOYMENT_POSTPROCESSING: YES
+    STRIP_INSTALLED_PRODUCT: YES
+    STRIP_STYLE: all
+    ENABLE_TESTABILITY: NO
+    ENABLE_NS_ASSERTIONS: NO
+    GCC_SYMBOLS_PRIVATE_EXTERN: YES
+targets:
+  iCar:
+    type: application
+    platform: iOS
+    sources:
+      - path: iCar
+        excludes:
+          - Info.plist
+          - iCar.entitlements
+          - CarWeb
+          - WebUI
+      - path: iCar/CarWeb
+        type: folder
+        buildPhase: resources
+      - path: iCar/WebUI
+        type: folder
+        buildPhase: resources
+    info:
+      path: iCar/Info.plist
+      properties:
+        CFBundleDisplayName: 岁岁长安
+        CFBundleDevelopmentRegion: zh_CN
+        # 版本号：和下面的 MARKETING_VERSION / CURRENT_PROJECT_VERSION 保持一致
+        # （release-ios.sh 会一起改，别只改一处）
+        CFBundleShortVersionString: "1.37"
+        CFBundleVersion: "60"
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        CFBundleURLTypes:
+          - CFBundleURLName: cn.icar.native
+            CFBundleURLSchemes:
+              - carremote
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiredDeviceCapabilities:
+          - arm64
+        NSPhotoLibraryUsageDescription: 选一张照片当 App 的背景图
+        LSApplicationQueriesSchemes:
+          - iosamap
+          - baidumap
+          - maps
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+          # WKWebView 里的网页内容不受 NSAllowsArbitraryLoads 约束，必须单独开这个，
+          # 否则照片 CDN 的 http 图片在网页里一律加载失败（列表有、图是空白）
+          NSAllowsArbitraryLoadsInWebContent: true
+          NSExceptionDomains:
+            127.0.0.1:
+              NSExceptionAllowsInsecureHTTPLoads: true
+              NSIncludesSubdomains: true
+            localhost:
+              NSExceptionAllowsInsecureHTTPLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.icar.native
+        PRODUCT_NAME: iCar
+        MARKETING_VERSION: "1.37"
+        CURRENT_PROJECT_VERSION: "60"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    entitlements:
+      path: iCar/iCar.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.cn.icar.native
+    dependencies:
+      - target: CarWidget
+        embed: true
+
+  # 桌面小组件（对照官方 CarWidget：App Group 共享车况快照 + App Intents 按钮）
+  CarWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: CarWidget
+        excludes:
+          - Info.plist
+          - CarWidget.entitlements
+      - path: iCar/Shared
+      - path: iCar/ChangAnAPI.swift
+      - path: iCar/API+Features.swift
+      - path: iCar/Keychain.swift
+      - path: iCar/RSACrypto.swift
+      - path: iCar/DebugLog.swift
+    info:
+      path: CarWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 岁岁长安
+        CFBundleShortVersionString: "1.37"
+        CFBundleVersion: "60"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cn.icar.native.CarWidget
+        PRODUCT_NAME: CarWidget
+        MARKETING_VERSION: "1.37"
+        CURRENT_PROJECT_VERSION: "60"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        SWIFT_VERSION: "5.0"
+    entitlements:
+      path: CarWidget/CarWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.cn.icar.native
