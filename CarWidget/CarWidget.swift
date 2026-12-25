@@ -364,15 +364,17 @@ struct CarStatusEntryView: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 0) {
+                    // 车图放大到 160×58（油量+总里程合并成一行，把纵向空间让给车）
                     carImage(entry.model, entry.paint)
-                        .frame(width: 110, height: 44)
-                    Text("油量 \(numText(s?.liter ?? 0)) L")
-                        .font(.system(size: 9.5))
+                        .frame(width: 160, height: 58)
+                    (Text("油量 \(numText(s?.liter ?? 0)) L")
                         .foregroundColor(Color(hex: "#FFB86B"))
-                    Text("总里程 \(odoText(s)) km")
+                     + Text("  ·  ").foregroundColor(Color(hex: "#8A97AC"))
+                     + Text("总里程 \(odoText(s)) km")
+                        .foregroundColor(Color(hex: "#8FC7FF")))
                         .font(.system(size: 9.5))
-                        .foregroundColor(Color(hex: "#8FC7FF"))
-                        .padding(.top, 1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
 
