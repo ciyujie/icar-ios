@@ -58,7 +58,12 @@ struct CarStatusProvider: TimelineProvider {
             var snap = CarGroup.load()
             // 每次重绘都拉一次最新车况：点完按钮系统会重跑 timeline，
             // 这样「车门已打开/已关闭」立刻跟着变，不用等 2 分钟缓存过期
-            if CarIntentEngine.loggedIn() {
+            // 只有当 token 还没过期时才由小组件去拉数据：
+            // 小组件进程写不进 Keychain，它一刷新就会把 refresh_token 换掉，主 App 手里的旧 refresh 就失效 → 掉登录。
+            // 快过期（2 小时内到期）时不刷，留给主 App 处理。
+            let expAt = Double(Store.get("expiresAt") ?? "0") ?? 0
+            let tokenFresh = Date().timeIntervalSince1970 < expAt - 120
+            if CarIntentEngine.loggedIn() && tokenFresh {
                 if let fresh = try? await CarIntentEngine.refreshSnapshotQuiet() { snap = fresh }
                 // 刚刚操作过（12 秒内有指令记录）：车端上报云端有 1~3 秒延迟，
                 // 等 1.5 秒再拉一次，让「车门已打开/已关闭」马上跟上
