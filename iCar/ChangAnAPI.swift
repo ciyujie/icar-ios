@@ -174,7 +174,10 @@ enum ChangAnAPI {
         let url = "\(cac)/cac/api/v1/oauth2/refresh_token?client_id=\(clientId)&refresh_token=\(esc(rt))"
         guard let d = try? await send(url) else { return }
         guard let j = try? json(d) else { return }
-        if (j["status_code"] as? String) == "0", let t = j["access_token"] as? String, !t.isEmpty {
+        // status_code 服务端有时给字符串 "0"、有时给数字 0，两种都要认，否则刷新永远失败 → 掉登录
+        let sc = (j["status_code"] as? String) ?? (j["status_code"] as? NSNumber)?.stringValue ?? ""
+        DebugLog.shared.add("刷新 token status_code=\(sc) 有token=\(j["access_token"] != nil)")
+        if sc == "0", let t = j["access_token"] as? String, !t.isEmpty {
             Store.set(t, for: "token")
             if let r = j["refresh_token"] as? String { Store.set(r, for: "refresh") }
             let e = (j["expires_in"] as? Double) ?? 7200
@@ -329,4 +332,4 @@ enum APIError: LocalizedError {
         case .bad(let m): return m
         }
     }
-}
+} 
