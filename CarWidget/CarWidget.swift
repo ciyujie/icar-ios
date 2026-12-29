@@ -61,9 +61,13 @@ struct CarStatusProvider: TimelineProvider {
             // 只有当 token 还没过期时才由小组件去拉数据：
             // 小组件进程写不进 Keychain，它一刷新就会把 refresh_token 换掉，主 App 手里的旧 refresh 就失效 → 掉登录。
             // 快过期（2 小时内到期）时不刷，留给主 App 处理。
-            let expAt = Double(Store.get("expiresAt") ?? "0") ?? 0
-            let tokenFresh = Date().timeIntervalSince1970 < expAt - 120
-            if CarIntentEngine.loggedIn() && tokenFresh {
+            // 注意：小组件扩展进程读不到 Keychain，Store.get("expiresAt") 返回 nil →
+            // 以前把它当成 0 就把「token 新鲜」永远判成 false，组件再也不刷新车况。
+            // 现在只有「明确读到过期时间"且"已经过期」才不刷。
+            let expRaw = Store.get("expiresAt") ?? ""
+            let expAt = Double(expRaw) ?? 0
+            let tokenExpired = expAt > 0 && Date().timeIntervalSince1970 >= expAt - 120
+            if CarIntentEngine.loggedIn() && !tokenExpired {
                 if let fresh = try? await CarIntentEngine.refreshSnapshotQuiet() { snap = fresh }
                 // 刚刚操作过（12 秒内有指令记录）：车端上报云端有 1~3 秒延迟，
                 // 等 1.5 秒再拉一次，让「车门已打开/已关闭」马上跟上
